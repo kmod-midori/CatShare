@@ -50,6 +50,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -82,6 +83,7 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import javax.net.ssl.SSLContext
 import kotlin.math.min
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.random.Random
 import androidx.core.net.toUri
 import moe.reimu.catshare.utils.ZipPathValidatorCallback
@@ -420,6 +422,9 @@ class P2pReceiverService : BaseP2pService() {
 
                 val sendRequestFuture = CompletableDeferred<JSONObject>()
                 val statusFuture = CompletableDeferred<Pair<Int, String>>()
+                // Set once everything has been received. The sender closes the connection as soon
+                // as it has acknowledged our final status, which is then no longer an error.
+                val received = AtomicBoolean(false)
 
                 val wsSession = client.webSocketSession("wss://${hostPort}/websocket")
 
@@ -486,6 +491,7 @@ class P2pReceiverService : BaseP2pService() {
 
                         showTextCopiedToast()
 
+                        received.set(true)
                         wsSession.sendStatusIgnoreException(99, taskId, 1, "ok")
                         delay(1000)
                         return@async
@@ -524,6 +530,7 @@ class P2pReceiverService : BaseP2pService() {
                                 senderName, files, files.size != fileCount
                             )
                         )
+                        received.set(true)
                         wsSession.sendStatusIgnoreException(99, taskId, 1, "ok")
                         delay(1000)
                     } else {
@@ -533,7 +540,16 @@ class P2pReceiverService : BaseP2pService() {
 
                 while (true) {
                     val run = select {
-                        wsSession.incoming.onReceive { frame ->
+                        wsSession.incoming.onReceiveCatching { result ->
+                            val frame = result.getOrNull()
+                            if (frame == null) {
+                                if (received.get()) {
+                                    return@onReceiveCatching false
+                                }
+                                throw result.exceptionOrNull()
+                                    ?: ClosedReceiveChannelException("WebSocket closed")
+                            }
+
                             val text = (frame as? Frame.Text)?.readText()
                                 ?: throw IllegalArgumentException("Got non-text frame")
                             val message = WebSocketMessage.fromText(text)
@@ -542,10 +558,10 @@ class P2pReceiverService : BaseP2pService() {
                             Log.d(TAG, "WS message: $message")
 
                             if (message.type != "action") {
-                                return@onReceive true// We only care about `action`
+                                return@onReceiveCatching true// We only care about `action`
                             }
 
-                            val payload = message.payload ?: return@onReceive true
+                            val payload = message.payload ?: return@onReceiveCatching true
 
                             val r = when (message.name.lowercase()) {
                                 "versionnegotiation" -> {
@@ -585,6 +601,9 @@ class P2pReceiverService : BaseP2pService() {
                             false
                         }
                         statusFuture.onAwait { status ->
+                            if (received.get()) {
+                                return@onAwait false
+                            }
                             if (status.first == 3 && status.second == "user refuse") {
                                 throw CancelledByUserException(true)
                             }
