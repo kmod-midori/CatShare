@@ -2,9 +2,11 @@ package moe.reimu.catshare.utils
 
 import android.annotation.SuppressLint
 import android.net.wifi.p2p.WifiP2pConfig
+import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import moe.reimu.catshare.R
 import moe.reimu.catshare.exceptions.ExceptionWithMessage
 
@@ -15,6 +17,15 @@ suspend fun WifiP2pManager.requestGroupInfo(channel: WifiP2pManager.Channel): Wi
         groupInfoFuture.complete(it)
     }
     return groupInfoFuture.await()
+}
+
+@SuppressLint("MissingPermission")
+suspend fun WifiP2pManager.requestDeviceInfo(channel: WifiP2pManager.Channel): WifiP2pDevice? {
+    val deviceInfoFuture = CompletableDeferred<WifiP2pDevice?>()
+    requestDeviceInfo(channel) {
+        deviceInfoFuture.complete(it)
+    }
+    return withTimeoutOrNull(5000) { deviceInfoFuture.await() }
 }
 
 class P2pFutureActionListener : WifiP2pManager.ActionListener {
