@@ -96,7 +96,7 @@ fun SettingsActivityContent() {
                     if (manualMacValue.isNotBlank() && normalizedManualMac == null) {
                         Toast.makeText(
                             context,
-                            context.getString(R.string.manual_mac_address_invalid),
+                            R.string.manual_mac_address_invalid,
                             Toast.LENGTH_SHORT
                         ).show()
                         return@IconButton
@@ -221,7 +221,7 @@ fun SettingsActivityContent() {
                             Handler(Looper.getMainLooper()).post {
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.log_capture_failed),
+                                    R.string.log_capture_failed,
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
