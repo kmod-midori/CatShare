@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.net.wifi.p2p.WifiP2pManager
 import android.os.IBinder
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
@@ -137,5 +138,34 @@ object ShizukuUtils {
             fut.complete(it)
         }
         return fut.await()
+    }
+
+    /**
+     * Returns the P2P device address to advertise for a group we own. Receivers look for the
+     * group owner by this address; on devices with a p2p0 interface it is the address of p2p0.
+     *
+     * Two cases leave p2p0 unreadable. Apps cannot read interface addresses through
+     * NetworkInterface, even with LOCAL_MAC_ADDRESS: bionic only requests link information from
+     * the kernel for UIDs below FIRST_APPLICATION_UID. And when the Wi-Fi driver provides a
+     * dedicated P2P Device, wpa_supplicant manages it without a network interface (it appears as
+     * p2p-dev-wlan0), so there is no p2p0 at all. WifiP2pManager reports the device address to
+     * holders of LOCAL_MAC_ADDRESS, so ask it in these cases.
+     */
+    suspend fun getP2pDeviceAddress(
+        context: Context,
+        p2pManager: WifiP2pManager,
+        channel: WifiP2pManager.Channel
+    ): String? {
+        getMacAddress(context, "p2p0")?.let { return it }
+
+        if (context.checkSelfPermission("android.permission.LOCAL_MAC_ADDRESS") != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        Log.d(TAG, "Asking WifiP2pManager for the device address")
+        // Defensive: the framework reports 02:00:00:00:00:00 to callers without
+        // LOCAL_MAC_ADDRESS, and an empty or previously stored address before P2P has been
+        // brought up.
+        return p2pManager.requestDeviceInfo(channel)?.deviceAddress
+            ?.takeIf { it.isNotEmpty() && it != "02:00:00:00:00:00" }
     }
 }
